@@ -808,7 +808,7 @@ function flash_firmware_from_usb()
 		esac
 	fi
 
-	if ! select_usb_firmware_file "Firmware Files on USB:"; then
+	if ! select_usb_firmware_file "Firmware Files on USB:" "*.zip"; then
 		run_quiet umount /tmp/usb
 		rmdir /tmp/usb
 		fail_menu "No firmware files found on USB device." || return
@@ -827,11 +827,98 @@ function flash_firmware_from_usb()
 	process_and_flash_custom_firmware "/tmp/custom-firmware.rom"
 }
 
+# Test ROMs are often distributed as a zip. Extract a single .rom/.bin when
+# we can; otherwise stop and tell the user to unzip first. Raw images are
+# left untouched. Returns 0 when $1 is ready to flash.
+function decompress_custom_firmware()
+{
+	log_fn
+	local firmware_file="$1"
+	local magic workdir tool found=0
+	local -a roms=() extractors=()
+	local zip_fail_msg py
+
+	[[ -n "$firmware_file" && -f "$firmware_file" ]] || return 0
+
+	magic=$(od -An -N4 -tx1 "$firmware_file" 2>/dev/null | tr -d ' \n' | tr 'A-F' 'a-f')
+	case "$magic" in
+		504b0304|504b0506|504b0708) ;;
+		*) return 0 ;;
+	esac
+
+	echo_yellow "Zipped firmware image detected; attempting to decompress"
+	zip_fail_msg="Unable to decompress the zipped firmware image.
+Unzip the ROM first, then select the extracted .rom file."
+
+	workdir=$(mktemp -d /tmp/mrcbx-custom-zip.XXXXXX) || {
+		fail_menu "$zip_fail_msg" || return
+	}
+
+	command -v unzip >/dev/null 2>&1 && extractors+=(unzip)
+	command -v 7z >/dev/null 2>&1 && extractors+=(7z)
+	command -v python3 >/dev/null 2>&1 && extractors+=(python3)
+
+	py='
+import os, sys, zipfile
+src, dest = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(src) as zf:
+    for info in zf.infolist():
+        if info.is_dir():
+            continue
+        base = os.path.basename(info.filename.rstrip("/"))
+        if not base or base.startswith("._"):
+            continue
+        low = base.lower()
+        if not low.endswith(".rom") and not low.endswith(".bin"):
+            continue
+        target = os.path.join(dest, base)
+        with zf.open(info, "r") as inp, open(target, "wb") as out:
+            out.write(inp.read())
+'
+
+	for tool in "${extractors[@]}"; do
+		rm -rf "$workdir"
+		mkdir -p "$workdir" || break
+		case "$tool" in
+		unzip)
+			# -j keeps extracted names inside the temp dir (no zip-slip paths)
+			run_quiet unzip -o -q -j "$firmware_file" -d "$workdir" || true
+			;;
+		7z)
+			run_quiet 7z e -y "-o${workdir}" "$firmware_file" || true
+			;;
+		python3)
+			run_quiet python3 -c "$py" "$firmware_file" "$workdir" || true
+			;;
+		esac
+		mapfile -t roms < <(find "$workdir" -type f \
+			\( -iname '*.rom' -o -iname '*.bin' \) \
+			! -name '._*' ! -path '*/__MACOSX/*' 2>/dev/null | sort)
+		if [[ ${#roms[@]} -eq 1 ]]; then
+			found=1
+			break
+		fi
+		# Another tool will not decide between multiple ROMs.
+		[[ ${#roms[@]} -gt 1 ]] && break
+	done
+
+	if [[ "$found" -ne 1 ]] || ! cp "${roms[0]}" "$firmware_file"; then
+		rm -rf "$workdir"
+		fail_menu "$zip_fail_msg" || return
+	fi
+
+	rm -rf "$workdir"
+	echo_yellow "Decompressed firmware image"
+	return 0
+}
+
 function process_and_flash_custom_firmware()
 {
 	log_fn
 	local custom_firmware_file="$1"
-	
+
+	decompress_custom_firmware "${custom_firmware_file}" || return
+
 	# Check if we can read the custom firmware
 	if ! run_quiet ${cbfstoolcmd} "${custom_firmware_file}" print; then
 		echo_yellow "Warning: Unable to read custom firmware with cbfstool. Proceeding anyway."

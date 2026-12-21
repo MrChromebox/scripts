@@ -680,15 +680,22 @@ function select_usb_device() {
 	return 0
 }
 
-# List .rom/.bin files on the mounted USB (/tmp/usb) and prompt by number.
+# List firmware files on the mounted USB (/tmp/usb) and prompt by number.
+# $1: header text. $2: optional extra case-insensitive glob (e.g. '*.zip').
 # Sets usb_firmware_file to the full path. Returns 1 if no files found.
 function select_usb_firmware_file() {
 	local header="$1"
+	local extra_glob="${2:-}"
 	local -a fw_files
 	local i fw_index=""
 
-	mapfile -t fw_files < <(find /tmp/usb -maxdepth 1 -type f \
-		\( -iname '*.rom' -o -iname '*.bin' \) 2>/dev/null | sort)
+	if [[ -n "$extra_glob" ]]; then
+		mapfile -t fw_files < <(find /tmp/usb -maxdepth 1 -type f \
+			\( -iname '*.rom' -o -iname '*.bin' -o -iname "$extra_glob" \) 2>/dev/null | sort)
+	else
+		mapfile -t fw_files < <(find /tmp/usb -maxdepth 1 -type f \
+			\( -iname '*.rom' -o -iname '*.bin' \) 2>/dev/null | sort)
+	fi
 	[[ ${#fw_files[@]} -gt 0 ]] || return 1
 
 	echo_yellow "\n${header}\n"
