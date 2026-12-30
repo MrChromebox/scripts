@@ -3,14 +3,14 @@
 
 
 #define these here for easy updating
-export script_date="[2026-12-20]"
+export script_date="[2026-12-29]"
 
 # versioned: full_rom/MrChromebox-${version}/…  |  flat: full_rom/… (override for private deploys)
 export fullrom_layout="${fullrom_layout:-versioned}"
 
 # version = CDN subdir + UI label; date = YYYYMMDD in the .rom filename
-export release_current_version="2612.0"
-export release_current_date="20261220"
+export release_current_version="2612.1"
+export release_current_date="20261229"
 export release_previous_version="2609.3"
 export release_previous_date="20261027"
 
