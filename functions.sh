@@ -79,6 +79,95 @@ function fail_menu() {
 	return 1
 }
 
+# Return 0 if apt has an installable candidate for the named package
+function apt_pkg_available() {
+	local candidate
+	candidate=$(apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ {print $2; exit}')
+	[[ -n "$candidate" && "$candidate" != "(none)" ]]
+}
+
+# Run apt-get, waiting if another package manager process holds the lock
+function apt_get_wait() {
+	DEBIAN_FRONTEND=noninteractive run_quiet apt-get -o DPkg::Lock::Timeout=180 "$@"
+}
+
+# Install 7zip with the system package manager
+function install_7z_package() {
+	if command -v apt-get >/dev/null 2>&1; then
+		if command -v fuser >/dev/null 2>&1 && \
+			{ fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || \
+			  fuser /var/lib/apt/lists/lock >/dev/null 2>&1; }; then
+			echo_yellow "Waiting for another package install to finish..."
+		fi
+		apt_get_wait update || return 1
+		if apt_pkg_available 7zip; then
+			apt_get_wait install -y 7zip && return 0
+		fi
+		if apt_pkg_available p7zip-full; then
+			apt_get_wait install -y p7zip-full && return 0
+		fi
+		return 1
+	fi
+	if command -v dnf >/dev/null 2>&1; then
+		run_quiet dnf install -y 7zip && return 0
+		run_quiet dnf install -y p7zip p7zip-plugins && return 0
+		return 1
+	fi
+	if command -v yum >/dev/null 2>&1; then
+		run_quiet yum install -y 7zip && return 0
+		run_quiet yum install -y p7zip p7zip-plugins && return 0
+		return 1
+	fi
+	if command -v pacman >/dev/null 2>&1; then
+		run_quiet pacman -Sy --noconfirm --needed 7zip && return 0
+		run_quiet pacman -Sy --noconfirm --needed p7zip && return 0
+		return 1
+	fi
+	if command -v zypper >/dev/null 2>&1; then
+		run_quiet zypper --non-interactive install 7zip && return 0
+		run_quiet zypper --non-interactive install p7zip-full && return 0
+		return 1
+	fi
+	if command -v apk >/dev/null 2>&1; then
+		run_quiet apk add 7zip && return 0
+		return 1
+	fi
+	echo_red "No supported package manager found; install 7zip manually and try again."
+	return 1
+}
+
+# Ensure 7z is available, prompting to install it if missing
+function ensure_7z() {
+	command -v 7z >/dev/null 2>&1 && return 0
+	if [[ "${SEVENZ_UNAVAILABLE:-}" = true ]]; then
+		return 1
+	fi
+
+	echo_yellow "\n7z is required but was not found."
+	read -rep "Install 7zip now using the system package manager? [y/N] "
+	if [[ "$REPLY" != "y" && "$REPLY" != "Y" ]]; then
+		SEVENZ_UNAVAILABLE=true
+		echo_red "7z is required; cannot continue without it."
+		return 1
+	fi
+
+	echo
+	echo_yellow "Installing 7zip..."
+	if ! install_7z_package; then
+		SEVENZ_UNAVAILABLE=true
+		echo_red "Failed to install 7zip."
+		return 1
+	fi
+	hash -r 2>/dev/null || true
+	if ! command -v 7z >/dev/null 2>&1; then
+		SEVENZ_UNAVAILABLE=true
+		echo_red "7zip was installed, but 7z is still not available."
+		return 1
+	fi
+	echo_green "7z is now available."
+	return 0
+}
+
 # Disable software WP and clear the WP range before flashing.
 # Returns 0 on success, 1 if --wp-disable failed, 2 if --wp-range failed.
 # strict: require disable and range clear to succeed (GBB partial writes)

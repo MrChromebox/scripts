@@ -49,6 +49,7 @@ published Full ROM, and download Full ROM images offline from the CDN.
   - Full ROM URL resolution (versioned CDN paths, flat fallback, hotfixes)
   - Terminal UI functions and color codes
   - Hardware write protection handling
+  - Prompt to install 7zip via the system package manager when 7z is missing
 
 - **`sources.sh`** - Release metadata and firmware source URLs:
   - Global Full ROM release train (`release_current_*` / `release_previous_*`)

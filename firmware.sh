@@ -1208,8 +1208,8 @@ function restore_fw_from_usb()
 function restore_fw_from_recovery()
 {
 	log_fn
-	if ! command -v 7z >/dev/null 2>&1; then
-		fail_menu "Error: 7z (7zip) is required but not found. Please install it via the 7zip package." || return
+	if ! ensure_7z; then
+		fail_menu "Error: 7z (7zip) is required to extract firmware from a ChromeOS recovery USB." || return
 	fi
 	local _usb_rc=0
 
