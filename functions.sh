@@ -899,12 +899,42 @@ function diagnostic_report_set() {
 # Main Setup and Initialization        #
 ########################################
 
+# Return 0 if a Mains adapter is online, or the device has no battery
+function ac_power_connected() {
+	local ps type online
+	local have_battery=false
+
+	for ps in /sys/class/power_supply/*; do
+		[[ -r "$ps/type" ]] || continue
+		type=$(cat "$ps/type" 2>/dev/null)
+		[[ "$type" = Battery ]] && have_battery=true
+		if [[ "$type" = Mains ]]; then
+			online=$(cat "$ps/online" 2>/dev/null)
+			[[ "$online" = 1 ]] && return 0
+		fi
+	done
+
+	[[ "$have_battery" = true ]] && return 1
+	return 0
+}
+
+# Warn if running on battery and wait for Enter to continue
+function warn_if_no_ac_power() {
+	ac_power_connected && return 0
+	echo_yellow "\nWARNING: AC power is not connected."
+	echo_yellow "Connect the charger before flashing firmware."
+	read -rep "Press [Enter] to continue "
+}
+
 # Perform preliminary setup and validation
 function prelim_setup()
 {
 	log_fn
 	# Must run as root
 	[ "$(whoami)" = "root" ] || die "You need to run this script with sudo; use 'sudo bash <script name>'"
+
+	# Recommend AC power before any firmware or TPM work
+	warn_if_no_ac_power
 	
 	# Can't run from a VM/container
 	[[ "$(cat /etc/hostname 2>/dev/null)" = "penguin" ]] && die "This script cannot be run from a ChromeOS Linux container;
