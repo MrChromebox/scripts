@@ -1141,6 +1141,7 @@ Run this from a Linux Live USB instead."
 
 	# unload Intel SPI driver if loaded, causes issues with flashrom
 	run_quiet rmmod spi_intel_platform
+	run_quiet rmmod spi_intel_pci
 
 	# Secure Boot blocks flashrom reads on Intel; check before probing the chip
 	secureBoot=false
